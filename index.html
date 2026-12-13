@@ -133,15 +133,15 @@
     <details id="guide">
       <summary><h2>機体のボタンの使いかた <span id="guidestate" class="tag"></span></h2></summary>
 <!-- BUTTON_GUIDE_BEGIN：ここから下は tools/sync_button_guide.py が Firmware/docs/ButtonGuide.md から写す。手で直さない -->
-<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-13 6779950）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
-<p><strong>状態：たたき台（仮）</strong>。2026-12-13 に本体の会話が案を出した段階で、ユーザーの OK はまだ（本番走行モードの戻しかたの案 A だけ決定）。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
+<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-13 ecf44f0）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
+<p><strong>状態：決定（ファームは未実装）</strong>。2026-12-13 にユーザーが OK（本番走行モードの戻しかたは案 A）。表の「（未定）」の行だけ未決。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
 <h3>ボタン</h3>
 <div class="tablewrap"><table class="guide">
-<tr><th>ボタン</th><th>場所</th><th>役目（仮）</th></tr>
+<tr><th>ボタン</th><th>場所</th><th>役目</th></tr>
 <tr><td>SW2</td><td>左</td><td>モード</td></tr>
 <tr><td>SW3</td><td>右</td><td>スタート</td></tr>
 </table></div>
-<h3>走行モードでの使いかた（仮）</h3>
+<h3>走行モードでの使いかた</h3>
 <div class="tablewrap"><table class="guide">
 <tr><th>操作</th><th>いつ</th><th>何が起きるか</th><th>音（<code>core/include/rt/sound.hpp</code>）</th></tr>
 <tr><td>電源を入れる</td><td>―</td><td>待機。前回のモード（デバッグ／本番走行）で始まる。LED で今の走行モードを示す</td><td>起動</td></tr>
