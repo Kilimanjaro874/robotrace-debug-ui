@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>ロボトレース デバッグ画面</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>ロボトレース デバッグ</h1>
+  <span id="chip" class="chip off">未接続</span>
+</header>
+
+<div id="lost" class="lost" hidden>つながりが切れた<small>機体は 0.5 秒でモーターを止める</small></div>
+
+<main>
+  <section>
+    <h2>つなぐ</h2>
+    <div class="row kinds">
+      <label><input type="radio" name="kind" value="sim" checked> シミュレータ（WebSocket）</label>
+      <label><input type="radio" name="kind" value="ble"> 実機（BLE）</label>
+    </div>
+    <div class="row" id="wsrow"><input id="wsurl" type="text" aria-label="WebSocket のアドレス" spellcheck="false"></div>
+    <div class="row">
+      <button id="connect" class="primary">つなぐ</button>
+      <button id="disconnect" disabled>切る</button>
+    </div>
+    <div id="connmsg" class="msg"></div>
+    <table class="kv">
+      <tr><th>機体の名前</th><td id="v-name">-</td></tr>
+      <tr><th>モード・版</th><td id="v-mode">-</td></tr>
+      <tr><th>電池</th><td id="v-bat">-</td></tr>
+      <tr><th>状態</th><td id="v-state">-</td></tr>
+      <tr><th>許可</th><td><span id="v-arm">なし</span> <button id="simarm" hidden>仮のボタン（許可）</button></td></tr>
+    </table>
+    <p class="hint" id="armhint">動く試験は、機体のボタンで許可したときだけ始められる。許可は 1 回の試験で切れる。</p>
+    <div class="race">
+      <button id="race" disabled>本番走行モードへ</button>
+      <div id="racemsg" class="msg"></div>
+      <p class="hint">BLE の電源が切れて、この画面からは戻せない。電源を切っても本番走行モードのまま。
+        戻すには <strong>SW2（左）を押したまま電源を入れる</strong>。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>試験</h2>
+    <div class="progress"><div id="bar"></div><span id="bartext">待機</span></div>
+    <div id="testmsg" class="msg"></div>
+
+    <div class="test">
+      <h3>STEP：段階入力（車輪を浮かせる）</h3>
+      <div class="row">
+        <select id="step-side"><option>LR</option><option>L</option><option>R</option></select>
+        <input id="step-duty" type="text" value="20,40,60,0" aria-label="デューティ％の列"> %
+        <input id="step-ms" type="number" value="500" min="10" step="10" aria-label="各ステップの時間"> ms
+      </div>
+      <button data-test="step">開始</button>
+    </div>
+    <div class="test">
+      <h3>SPIN：その場で回転（前後に 10 秒止まる）</h3>
+      <div class="row">
+        <input id="spin-n" type="number" value="10" min="0.25" step="0.25"> 回転
+        <input id="spin-w" type="number" value="6" min="0.5" step="0.5"> rad/s
+      </div>
+      <button data-test="spin">開始</button>
+    </div>
+    <div class="test">
+      <h3>SENSE：ラインセンサー 16 個の生の値</h3>
+      <div class="row"><input id="sense-s" type="number" value="5" min="0.1" step="0.5"> 秒（許可は要らない）</div>
+      <canvas id="sensebars" class="bars"></canvas>
+      <button data-test="sense">開始</button>
+    </div>
+    <div class="test">
+      <h3>ACCEL：加速して止まる</h3>
+      <div class="row">
+        <input id="acc-a" type="number" value="4" min="0.5" step="0.5"> m/s²
+        <input id="acc-v" type="number" value="1.5" min="0.1" step="0.1"> m/s まで
+      </div>
+      <button data-test="accel">開始</button>
+    </div>
+    <div class="test">
+      <h3>LAP：決まった速さでライン追従 1 周</h3>
+      <div class="row"><input id="lap-v" type="number" value="1.0" min="0.1" step="0.1"> m/s</div>
+      <button data-test="lap">開始</button>
+    </div>
+    <div class="hint">上限は機体の中で決まっている（速さ 2.0 m/s・デューティ 80 %・1 回 10 秒。仮）。超える値は機体が断る。</div>
+  </section>
+
+  <section>
+    <h2>ようす（20 Hz）</h2>
+    <h3>車輪の速さ [m/s]　<span class="lg" style="color:#2563eb">左</span> <span class="lg" style="color:#dc2626">右</span></h3>
+    <canvas id="ch-v" class="chart"></canvas>
+    <h3>ジャイロ z [rad/s]</h3>
+    <canvas id="ch-g" class="chart"></canvas>
+    <h3>電池 [V]</h3>
+    <canvas id="ch-b" class="chart"></canvas>
+  </section>
+
+  <section>
+    <h2>ログ</h2>
+    <div class="row">
+      <button id="loginfo">件数を見る</button>
+      <button id="logdump" class="primary">受け取る（LOG DUMP）</button>
+    </div>
+    <div class="progress"><div id="dumpbar"></div><span id="dumptext">-</span></div>
+    <div id="logmsg" class="msg"></div>
+    <canvas id="ch-log" class="chart" hidden></canvas>
+    <div class="row"><button id="logsave" disabled>CSV で保存</button></div>
+    <div class="hint">1 回 25 バイトを読み解いて CSV にする。CRC32 が合わなければ保存しない。</div>
+  </section>
+
+  <section>
+    <h2>パラメータ</h2>
+    <div class="row">
+      <button id="plist">一覧</button>
+      <input id="pname" type="text" placeholder="名前" spellcheck="false" autocapitalize="off">
+      <input id="pval" type="text" placeholder="値" inputmode="decimal">
+    </div>
+    <div class="row"><button id="pget">GET</button><button id="pset">SET</button></div>
+    <div id="pmsg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>出来事</h2>
+    <pre id="events" class="events"></pre>
+  </section>
+  <section>
+    <details id="guide">
+      <summary><h2>機体のボタンの使いかた <span id="guidestate" class="tag"></span></h2></summary>
+<!-- BUTTON_GUIDE_BEGIN：ここから下は tools/sync_button_guide.py が Firmware/docs/ButtonGuide.md から写す。手で直さない -->
+<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-13 6779950）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
+<p><strong>状態：たたき台（仮）</strong>。2026-12-13 に本体の会話が案を出した段階で、ユーザーの OK はまだ（本番走行モードの戻しかたの案 A だけ決定）。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
+<h3>ボタン</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>ボタン</th><th>場所</th><th>役目（仮）</th></tr>
+<tr><td>SW2</td><td>左</td><td>モード</td></tr>
+<tr><td>SW3</td><td>右</td><td>スタート</td></tr>
+</table></div>
+<h3>走行モードでの使いかた（仮）</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>操作</th><th>いつ</th><th>何が起きるか</th><th>音（<code>core/include/rt/sound.hpp</code>）</th></tr>
+<tr><td>電源を入れる</td><td>―</td><td>待機。前回のモード（デバッグ／本番走行）で始まる。LED で今の走行モードを示す</td><td>起動</td></tr>
+<tr><td>SW2 を押したまま電源を入れる</td><td>―</td><td>本番走行モードを解いて、デバッグモード（BLE が入る）に戻る</td><td>決定</td></tr>
+<tr><td>SW2 を短く押す</td><td>待機中</td><td>走行モードを切り替える：探索 → 高速 → 経路 → 探索…</td><td>送り</td></tr>
+<tr><td>SW2 を 1 秒押す</td><td>待機中</td><td>経路の段を 1 つ下げる（攻めすぎたとき。<code>RunController::lower_path_stage</code>）</td><td>取り消し</td></tr>
+<tr><td>SW3 を押して離す</td><td>待機中</td><td>1 秒後にスタート（手を離す時間）</td><td>スタート</td></tr>
+<tr><td>どちらかを押す</td><td>走行中</td><td>すぐ止まる（非常停止）</td><td>注意</td></tr>
+<tr><td>SW2 と SW3 を同時に 3 秒押す</td><td>待機中</td><td>地図を消す（新しいコース用）</td><td>異常</td></tr>
+<tr><td>（未定）</td><td>待機中</td><td>本番走行モードに入る（BLE の電源を切る）。スマホが使えないときの予備</td><td>決定</td></tr>
+</table></div>
+<h3>本番走行モード（決定：案 A、2026-12-13 ユーザー）</h3>
+<ul>
+<li>入りかた：デバッグ用の画面の「本番走行モードへ」（指令 <code>MODE RACE</code>、<code>DebugUI/protocol.md</code>）。機体は返事をして 2 秒後に BLE の電源を切る</li>
+<li><strong>電源を切っても本番走行モードのまま</strong>（FRAM に覚える）。会場で電源を入れ直しても BLE は入らない</li>
+<li>デバッグモードに戻すのは、<strong>SW2 を押したまま電源を入れる</strong></li>
+<li>本番走行モードでも、ボタンの使いかたは同じ</li>
+</ul>
+<h3>いまの自己診断のファーム（<code>app/mainboard_g431/app_main.cpp</code>、2026-12-13）</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>操作</th><th>何が起きるか</th></tr>
+<tr><td>SW2（左）を押す</td><td>決定の音のあと、左のモーターを 30 % で正転 3 秒 → 逆転 3 秒（車輪を浮かせて）</td></tr>
+<tr><td>SW3（右）を押す</td><td>送りの音のあと、右のモーターを同じように</td></tr>
+<tr><td>同時に押す</td><td>スタートの音のあと、左右同時に 10・15・20・30・40 % で 2 秒ずつ</td></tr>
+</table></div>
+<!-- BUTTON_GUIDE_END -->
+    </details>
+  </section>
+  <p class="hint" id="appver"></p>
+</main>
+
+<button id="stop">止める</button>
+
+<script src="link.js"></script>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

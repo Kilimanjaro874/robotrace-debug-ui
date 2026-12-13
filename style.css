@@ -1,0 +1,77 @@
+:root { --blue: #1f3a5f; --line: #d5dbe3; --bg: #f3f5f8; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; background: var(--bg); color: #1b2430;
+       padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+header { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+         background: var(--blue); color: #fff; padding: 8px 12px; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; border-left: 4px solid var(--blue); padding-left: 8px; }
+h3 { font-size: 13px; margin: 10px 0 4px; color: #3b4a5e; }
+main { max-width: 720px; margin: 0 auto; padding: 8px; }
+section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.chip { font-size: 12px; padding: 2px 10px; border-radius: 12px; background: #888; }
+.chip.on { background: #1a9850; } .chip.run { background: #e08a00; } .chip.off { background: #888; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.row input[type=text] { flex: 1 1 140px; min-width: 0; }
+input, select, button { font: inherit; padding: 6px 8px; border: 1px solid #9aa6b5; border-radius: 6px; background: #fff; }
+input[type=number] { width: 5.5em; }
+#step-duty { flex: 1 1 110px; }
+/* 指で押すものは高さ 44 px 以上（Android の目安 48 dp、W3C WCAG 2.5.5 の 44 px）。PC でも同じ高さにする（6 px 高くなるだけで崩れない） */
+input, select, button { min-height: 44px; }
+button { cursor: pointer; background: #eef1f5; min-width: 64px; }
+.row.kinds { gap: 0 14px; }
+.kinds label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; }
+.kinds input[type=radio] { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; }
+[hidden] { display: none !important; }   /* canvas.chart の display: block が hidden に勝って、空の枠が出ていた */
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+.test { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; }
+.test button { width: 100%; }
+table.kv { border-collapse: collapse; width: 100%; margin-top: 4px; }
+table.kv th { text-align: left; font-weight: normal; color: #5a6778; width: 8em; padding: 2px 0; }
+.hint { font-size: 12px; color: #5a6778; margin: 6px 0 0; }
+.msg { min-height: 1.2em; font-size: 13px; color: #b45309; word-break: break-all; }
+.msg.ok { color: #166534; }
+canvas.chart { width: 100%; height: 110px; background: #fafbfc; border: 1px solid var(--line); border-radius: 4px; display: block; }
+canvas.bars { width: 100%; height: 70px; background: #fafbfc; border: 1px solid var(--line); border-radius: 4px; display: block; }
+.lg { font-weight: bold; }
+.progress { position: relative; height: 22px; background: #e6eaf0; border-radius: 4px; overflow: hidden; }
+.progress div { height: 100%; width: 0; background: #7fb2e5; transition: width .15s; }
+.progress span { position: absolute; left: 8px; top: 0; line-height: 22px; font-size: 12px; }
+pre.events { margin: 0; max-height: 160px; overflow: auto; font-size: 12px; background: #fafbfc; padding: 6px; border: 1px solid var(--line); }
+#stop { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 72px; z-index: 10;
+        font-size: 30px; font-weight: bold; letter-spacing: .3em; background: #d62828; color: #fff; border: 3px solid #8f1a1a;
+        border-radius: 12px; box-shadow: 0 2px 8px #0005; max-width: 704px; margin: 0 auto; }
+#stop:active { background: #a31d1d; }
+.lost { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: center; align-items: center;
+        background: #d62828ee; color: #fff; font-size: 34px; font-weight: bold; text-align: center; padding: 20px; }
+.lost[hidden] { display: none; }
+.lost small { font-size: 15px; font-weight: normal; margin-top: 10px; }
+#appver { text-align: center; }
+/* 本番走行モードへ：試験や「止める」と間違えないよう、つなぐの欄の下に線で分けて置く。色は赤（止める）と紺（ふつうの決定）を避けて黒の枠 */
+.race { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
+#race { width: 100%; background: #fff; color: #1b2430; border: 2px solid #1b2430; font-weight: bold; }
+.race.done { background: #fff4e5; border: 2px solid #e08a00; border-radius: 8px; padding: 8px; }
+/* ボタンの使いかた（折りたたみ）。summary の中の h2 を見出しのまま、押せる高さに */
+details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary h2 { margin: 0; flex: 1; }
+details > summary::after { content: "開く ▼"; font-size: 13px; color: #5a6778; }
+details[open] > summary::after { content: "閉じる ▲"; }
+.tag { font-size: 12px; font-weight: normal; background: #fff4e5; color: #8a4b00; border: 1px solid #e0a040; border-radius: 10px; padding: 0 8px; white-space: nowrap; }
+#guide p, #guide li { font-size: 14px; }
+.tablewrap { overflow-x: auto; }
+table.guide { border-collapse: collapse; width: 100%; font-size: 13px; margin: 4px 0 8px; }
+table.guide th, table.guide td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; min-width: 4.2em; }  /* 「待機中」が 1 字ずつ縦に折れないように */
+table.guide th { background: #eef1f5; font-weight: bold; }
+code { font-size: .92em; background: #eef1f5; padding: 0 3px; border-radius: 3px; word-break: break-all; }
+/* スマホの幅：説明の字を 12 → 13 px（小さい画面で読める大きさ）、グラフを少し高く */
+@media (max-width: 480px) {
+  .hint, .progress span, pre.events { font-size: 13px; }
+  canvas.chart { height: 130px; }
+}
+/* 横向きのスマホ（高さが 500 px 未満）：止めるボタンが画面の 1/4 を取らないように低くする */
+@media (max-height: 500px) {
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  #stop { height: 48px; font-size: 22px; }
+}
