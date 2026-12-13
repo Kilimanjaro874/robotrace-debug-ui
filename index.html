@@ -133,7 +133,7 @@
     <details id="guide">
       <summary><h2>機体のボタンの使いかた <span id="guidestate" class="tag"></span></h2></summary>
 <!-- BUTTON_GUIDE_BEGIN：ここから下は tools/sync_button_guide.py が Firmware/docs/ButtonGuide.md から写す。手で直さない -->
-<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-13 ecf44f0）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
+<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-13 ecf44f0（未コミットの変更あり））。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
 <p><strong>状態：決定（ファームは未実装）</strong>。2026-12-13 にユーザーが OK（本番走行モードの戻しかたは案 A）。表の「（未定）」の行だけ未決。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
 <h3>ボタン</h3>
 <div class="tablewrap"><table class="guide">
@@ -149,6 +149,7 @@
 <tr><td>SW2 を短く押す</td><td>待機中</td><td>走行モードを切り替える：探索 → 高速 → 経路 → 探索…</td><td>送り</td></tr>
 <tr><td>SW2 を 1 秒押す</td><td>待機中</td><td>経路の段を 1 つ下げる（攻めすぎたとき。<code>RunController::lower_path_stage</code>）</td><td>取り消し</td></tr>
 <tr><td>SW3 を押して離す</td><td>待機中</td><td>1 秒後にスタート（手を離す時間）</td><td>スタート</td></tr>
+<tr><td>SW3 を 1 秒押す</td><td>待機中</td><td><strong>キャリブレーション</strong>を始める。機体をラインの上で左右に数回すべらせ、コーナーのセンサーもマーカーの上を通して、全センサー（ライン 16・コーナー 2）の黒と白（最小・最大）を取る。もう一度 SW3 を押すと終わり、FRAM に保存（2026-12-13 ユーザー）</td><td>始め：送り、保存：決定</td></tr>
 <tr><td>どちらかを押す</td><td>走行中</td><td>すぐ止まる（非常停止）</td><td>注意</td></tr>
 <tr><td>SW2 と SW3 を同時に 3 秒押す</td><td>待機中</td><td>地図を消す（新しいコース用）</td><td>異常</td></tr>
 <tr><td>（未定）</td><td>待機中</td><td>本番走行モードに入る（BLE の電源を切る）。スマホが使えないときの予備</td><td>決定</td></tr>
