@@ -8,10 +8,10 @@
 // - VERSION は「しまう箱」の名前。しまうファイルを足す・減らすときに 1 つ上げる（古い箱は消える）。
 //   ファイルの中身を直しただけなら上げなくても上の動きで入れ替わる
 // パスはすべて sw.js からの相対。GitHub Pages のサブパス（/<リポジトリ名>/）でもルートでも動く。
-const VERSION = 1;
+const VERSION = 2;   // 2：course.js（走行の位置と地図）を足した（2026-12-14）
 const CACHE = "rt-debug-v" + VERSION;
 const FILES = [
-  "./", "index.html", "style.css", "link.js", "chart.js", "app.js", "manifest.webmanifest",
+  "./", "index.html", "style.css", "link.js", "chart.js", "course.js", "app.js", "manifest.webmanifest",
   "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png",
 ];
 const NET_TIMEOUT_MS = 3000;   // 電波の弱い所で待ちすぎないため。ファイルは合わせて約 50 KB で、ふつうは 1 秒かからない

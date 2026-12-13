@@ -38,13 +38,43 @@
       <tr><th>状態</th><td id="v-state">-</td></tr>
       <tr><th>許可</th><td><span id="v-arm">なし</span> <button id="simarm" hidden>仮のボタン（許可）</button></td></tr>
     </table>
-    <p class="hint" id="armhint">動く試験は、機体のボタンで許可したときだけ始められる。許可は 1 回の試験で切れる。</p>
+    <p class="hint" id="armhint">動く試験は、機体のボタンで許可したときだけ始められる（実機は SW2 と SW3 を同時に短く押して離す。仮）。許可は 1 回の試験で切れる。</p>
     <div class="race">
       <button id="race" disabled>本番走行モードへ</button>
       <div id="racemsg" class="msg"></div>
       <p class="hint">BLE の電源が切れて、この画面からは戻せない。電源を切っても本番走行モードのまま。
         戻すには <strong>SW2（左）を押したまま電源を入れる</strong>。</p>
     </div>
+  </section>
+
+  <section id="runsec">
+    <h2>走行（位置と地図）</h2>
+    <div class="pv">
+      <div><span>状態</span><b id="p-state">-</b></div>
+      <div><span>速さ</span><b id="p-v">-</b></div>
+      <div><span>距離</span><b id="p-s">-</b></div>
+      <div><span>ライン</span><b id="p-line">-</b></div>
+      <div><span>位置 x, y</span><b id="p-xy">-</b></div>
+      <div><span>向き</span><b id="p-th">-</b></div>
+      <div><span>電池</span><b id="p-bat">-</b></div>
+      <div><span>機体の時刻</span><b id="p-ms">-</b></div>
+    </div>
+    <canvas id="course" class="course"></canvas>
+    <p class="hint legend"><span style="color:#2563eb">━</span> 走った跡（P 行）
+      <span style="color:#dc2626">●</span> 見失い
+      <span style="color:#d62828">▲</span> いまの機体
+      <span style="color:#9aa6b5">━</span> 地図の形
+      <span style="color:#e08a00">●</span> マーカー
+      <span style="color:#1a9850">┃</span> スタートマーカー（原点）</p>
+    <div class="row">
+      <button id="mapdump" class="primary">地図を受け取る（MAP DUMP）</button>
+      <button id="trailclear">跡を消す</button>
+    </div>
+    <div class="progress"><div id="mapbar"></div><span id="maptext">-</span></div>
+    <div id="mapmsg" class="msg"></div>
+    <p class="hint">位置は機体の中の推定（エンコーダーとジャイロを積んだもの）で、滑ると実際とずれる。走っている間だけ 20 Hz で来る。
+      原点はスタートマーカー（そこまでの跡は座標が違うので、通ったときに消す）。次の走り出しで跡は消える。
+      地図は探索走行で作って保存したもので、走行中・試験中は受け取れない。</p>
   </section>
 
   <section>
@@ -61,7 +91,7 @@
       </div>
       <button data-test="step">開始</button>
     </div>
-    <div class="test">
+    <div class="test" id="t-spin">
       <h3>SPIN：その場で回転（前後に 10 秒止まる）</h3>
       <div class="row">
         <input id="spin-n" type="number" value="10" min="0.25" step="0.25"> 回転
@@ -75,7 +105,7 @@
       <canvas id="sensebars" class="bars"></canvas>
       <button data-test="sense">開始</button>
     </div>
-    <div class="test">
+    <div class="test" id="t-accel">
       <h3>ACCEL：加速して止まる</h3>
       <div class="row">
         <input id="acc-a" type="number" value="4" min="0.5" step="0.5"> m/s²
@@ -86,8 +116,10 @@
     <div class="test">
       <h3>LAP：決まった速さでライン追従 1 周</h3>
       <div class="row"><input id="lap-v" type="number" value="1.0" min="0.1" step="0.1"> m/s</div>
+      <p class="hint" id="laphint">実機は機体の走行モードが探索のときだけ（SW2 で合わせる）。走ると「走行（位置と地図）」に位置が出る。</p>
       <button data-test="lap">開始</button>
     </div>
+    <p class="hint" id="realhint" hidden>実機の第 3 段のファームには SPIN・ACCEL がまだ無いので出していない。</p>
     <div class="hint">上限は機体の中で決まっている（速さ 2.0 m/s・デューティ 80 %・1 回 10 秒。仮）。超える値は機体が断る。</div>
   </section>
 
@@ -178,6 +210,7 @@
 
 <script src="link.js"></script>
 <script src="chart.js"></script>
+<script src="course.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

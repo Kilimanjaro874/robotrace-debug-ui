@@ -65,6 +65,17 @@ table.guide { border-collapse: collapse; width: 100%; font-size: 13px; margin: 4
 table.guide th, table.guide td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; min-width: 4.2em; }  /* 「待機中」が 1 字ずつ縦に折れないように */
 table.guide th { background: #eef1f5; font-weight: bold; }
 code { font-size: .92em; background: #eef1f5; padding: 0 3px; border-radius: 3px; word-break: break-all; }
+/* 走行（位置と地図）：数は 2 列（スマホ）／4 列（PC）。地図の高さは course.js がコースの縦横比に合わせる（画面の高さの 7 割まで） */
+.pv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 6px; }
+.pv div { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; min-width: 0; }
+.pv span { display: block; font-size: 12px; color: #5a6778; }
+.pv b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv b.bad { color: #b91c1c; }
+@media (min-width: 560px) { .pv { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+canvas.course { width: 100%; height: 240px; background: #fcfdfe; border: 1px solid var(--line); border-radius: 4px; display: block; }
+.legend span { margin-left: 6px; font-weight: bold; }
+.legend span:first-child { margin-left: 0; }
+#runsec .progress { margin-top: 4px; }
 /* スマホの幅：説明の字を 12 → 13 px（小さい画面で読める大きさ）、グラフを少し高く */
 @media (max-width: 480px) {
   .hint, .progress span, pre.events { font-size: 13px; }

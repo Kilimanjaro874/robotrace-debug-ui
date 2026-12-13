@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const HB_MS = 200;        // HB を送る間隔
 const SILENT_MS = 500;    // これだけ何も来なければ「切れた」と大きく出す（T が 20 Hz で来るので）
 const ENC_PER_REV = 4096 * 4.5;   // 車輪 1 回転あたりのカウント（Simulator/sim/params.py。ログの速さの目安にだけ使う）
-const TIRE_R = 0.016;
+const TIRE_R = 0.01575;   // [m] 外径 31.5 mm（シリコンシートに張り替えたあとの実測、2026-12-14）
 
 const S = {
   link: null, seq: 0, pending: new Map(), connected: false, lastRx: 0, hbTimer: null, watchTimer: null,
@@ -38,6 +38,7 @@ function onLine(line) {
   if (head === "D") return onD(rest);
   if (head === "DEND") return onDend(rest);
   if (head === "S") return onSense(rest);
+  if (head === "P") return onP(rest.split(" "));
   if (/^\d+$/.test(head)) {
     const p = S.pending.get(+head);
     if (p) { clearTimeout(p.t); S.pending.delete(+head); p.resolve({ ok: rest.startsWith("OK"), text: rest }); }
@@ -91,7 +92,13 @@ async function connect() {
   $("simarm").hidden = !S.simName;
   $("armhint").textContent = S.simName
     ? "シミュレータでは、機体のボタンの代わりに「仮のボタン（許可）」を押す。許可は 1 回の試験で切れる。"
-    : "動く試験は、機体のボタンで許可したときだけ始められる。許可は 1 回の試験で切れる。";
+    : "動く試験は、機体の SW2 と SW3 を同時に短く押して離して許可する（仮）。許可は 1 回の試験で切れ、30 秒でも切れる。";
+  // 実機（第 3 段）は SPIN・ACCEL がまだ無い（protocol.md 3 節の「実機での違い」）ので、押せないボタンを出さない
+  $("t-spin").hidden = $("t-accel").hidden = !S.simName;
+  $("realhint").hidden = S.simName;
+  $("laphint").textContent = S.simName
+    ? "シミュレータは test3 を DLL の既定の速さ（1.0 m/s）で 1 周する（指令の速さは範囲の検査だけ）。走ると「走行（位置と地図）」に位置が出る。"
+    : "実機は機体の走行モードが探索のときだけ（SW2 で合わせる。違うと断られる）。速さは 0.2〜2.0 m/s。走ると「走行（位置と地図）」に位置が出る。";
   $("connmsg").textContent = "つながった"; $("connmsg").className = "msg ok";
   clearInterval(S.hbTimer);
   S.hbTimer = setInterval(() => sendRaw(nextSeq() + " HB"), HB_MS);   // 0.5 秒届かないと機体はモーターを止める
@@ -129,13 +136,15 @@ function onT(f) {
   charts.b.push(t, [+f[4]]);
   $("v-bat").textContent = (+f[4]).toFixed(2) + " V";
   const st = f[5];
-  $("v-state").textContent = { IDLE: "待機", ARMED: "許可済み", RUN: "試験中", FAULT: "異常" }[st] || st;
+  // 実機でボタンから始めた走行（試験でない）は「RUN RUN 0」（protocol.md 3 節の「実機での違い」）。進みは無い
+  const btnRun = st === "RUN" && f[6] === "RUN";
+  $("v-state").textContent = btnRun ? "走行中（ボタンで始めた）" : ({ IDLE: "待機", ARMED: "許可済み", RUN: "試験中", FAULT: "異常" }[st] || st);
   setArm(st === "ARMED");
   S.running = st === "RUN";
-  if (!S.racing) setChip(S.running ? "試験中" : "つながっている", S.running ? "run" : "on");
+  if (!S.racing) setChip(btnRun ? "走行中" : S.running ? "試験中" : "つながっている", S.running ? "run" : "on");
   const prog = f[7] != null ? +f[7] : 0;
-  $("bar").style.width = (S.running ? prog : 0) + "%";
-  $("bartext").textContent = S.running ? (f[6] + "  " + prog + " %") : "待機";
+  $("bar").style.width = (S.running && !btnRun ? prog : 0) + "%";
+  $("bartext").textContent = btnRun ? "走行中（ボタンで始めた。ログを取っている）" : S.running ? (f[6] + "  " + prog + " %") : "待機";
 }
 
 function onEvent(text) {
@@ -163,6 +172,35 @@ function onSense(text) {
   for (let i = 0; i + 3 <= hex.length; i += 3) vals.push(parseInt(hex.slice(i, i + 3), 16));
   drawBars($("sensebars"), vals);
   S.senseLast = vals;
+}
+
+// ---- 走っている間の位置（P 行、protocol.md 2 節）----
+// P <ms> <x mm> <y mm> <向き mrad> <速さ mm/s> <状態> <距離 mm> <ライン 0.1mm> <見失い> <電池 V>
+const course = new CourseView($("course"));
+const P_STATE = { WAIT: "待機", ARM: "構え（ジャイロのゼロ点）", APPROACH: "スタートまで", RUN: "走行", STOPPING: "減速",
+  FINISHED: "走り終え", FAULT: "異常" };
+const P_IDLE = new Set(["WAIT", "FINISHED", "FAULT"]);   // この状態では P は来ない（止まった直後の 1 回を除く）
+let lastP = null;
+function onP(f) {
+  if (f.length < 9) return;
+  const ms = +f[0], x = +f[1], y = +f[2], th = +f[3], v = +f[4], st = f[5], dist = +f[6], line = +f[7], lost = f[8] === "1";
+  // 跡を消す時：新しい走り出し（前の P が止まった状態か、1 秒より空いた）と、スタートマーカーで原点と距離が 0 に戻ったとき。
+  // スタートマーカーまでの跡は走り出した所が原点で、地図と座標が違うので残さない
+  const newRun = !lastP || (P_IDLE.has(lastP.st) && !P_IDLE.has(st)) || ms - lastP.ms > 1000;
+  const reset = lastP && !newRun && (dist < lastP.dist - 50 || (lastP.st === "APPROACH" && st === "RUN"));
+  if (newRun || reset) course.clearTrail();
+  course.add(x / 1000, y / 1000, th / 1000, lost);
+  lastP = { ms, st, dist };
+  $("p-state").textContent = P_STATE[st] || st;
+  $("p-state").className = st === "FAULT" ? "bad" : "";
+  $("p-v").textContent = (v / 1000).toFixed(2) + " m/s";
+  $("p-s").textContent = (dist / 1000).toFixed(2) + " m";
+  $("p-line").textContent = lost ? "見失い" : (line / 10).toFixed(1) + " mm";
+  $("p-line").className = lost ? "bad" : "";
+  $("p-xy").textContent = x + ", " + y + " mm";
+  $("p-th").textContent = (th / 1000 * 180 / Math.PI).toFixed(0) + "°";
+  if (f[9] != null) $("p-bat").textContent = (+f[9]).toFixed(2) + " V";
+  $("p-ms").textContent = (ms / 1000).toFixed(1) + " s";
 }
 
 // ---- 本番走行モード（protocol.md の MODE RACE）----
@@ -204,9 +242,13 @@ async function startTest(kind) {
 const ERR_JA = {
   NOTARMED: "許可が無い（機体のボタンで許可する）", NOHB: "HB が届いていない", BUSY: "ほかの試験の最中", RANGE: "上限・範囲の外",
   BADARG: "引数の形が違う", BADCMD: "知らない指令", TOOLONG: "1 行が長すぎる", NOPARAM: "そんなパラメータは無い", READONLY: "書き換えられない",
+  NOMAP: "地図が無い（探索走行をまだしていない・消した）",
 };
 function errText(t) {
   const f = t.split(" ");
+  // 実機の LAP は探索モードのときだけ（protocol.md 3 節）
+  if (f[0] === "ERR" && f[1] === "RANGE" && f[2] === "mode") return "断られた：機体の走行モードが探索でない（SW2 で探索に合わせる）";
+  if (f[0] === "ERR" && f[1] === "BUSY") return "断られた：機体が試験・走行・経路の計算・送り出しの最中";
   return f[0] === "ERR" ? `断られた：${ERR_JA[f[1]] || f[1]}${f[2] ? "（" + f.slice(2).join(" ") + "）" : ""}` : t;
 }
 
@@ -228,7 +270,10 @@ const LOG_COLS = [
   ["t_ms", 1], ["enc_l_cnt_per_ms", 1], ["enc_r_cnt_per_ms", 1], ["gyro_z_rad_s", 1e-3], ["acc_x_m_s2", 1e-2], ["acc_y_m_s2", 1e-2],
   ["duty_l_pct", 0.1], ["duty_r_pct", 0.1], ["v_cmd_m_s", 1e-3], ["line_pos_mm", 1e-2], ["marks", null],
   ["s_m", 2e-3], ["ey_mm", 1e-2], ["epsi_rad", 1e-4],
+  // 印（marks）から取り出した列。marks はそのまま残す。bit4〜6 は core の状態、bit7 はデューティを切った（実機のみ、シミュレータは 0）
+  ["run_state", null], ["duty_clip", null],
 ];
+const RUN_STATE_JA = ["待機", "構え", "近づき", "走行", "減速", "走り終え", "異常", "?"];
 // 区間の表 "0:50,500:1000,…"（何行目から何 Hz か）→ [[行, Hz], …]
 function parseSegs(text) {
   return (text || "0:1000").split(",").map(x => x.split(":").map(Number));
@@ -244,6 +289,8 @@ function decodeLog(bytes, segs) {
     for (let k = 0; k < 9; k++) r.push(dv.getInt16(o + 2 * k, true));
     r.push(dv.getUint8(o + 18));
     for (let k = 0; k < 3; k++) r.push(dv.getInt16(o + 19 + 2 * k, true));
+    const mk = dv.getUint8(o + 18);
+    r.push((mk >> 4) & 7, (mk >> 7) & 1);
     rows.push(r);
   }
   return rows;
@@ -252,21 +299,29 @@ function scaled(v, c) { const s = LOG_COLS[c][1]; return s == null ? v : +(v * s
 
 async function logInfo() {
   const r = await request("LOG INFO");
-  const f = r.text.split(" ");   // OK <行数> <試験名> <形式> <区間表>
+  const f = r.text.split(" ");   // OK <行数> <試験名> <形式> <区間表> [<電池 始め V> <最低 V> <終わり V>]（電池は実機だけ）
   $("logmsg").className = r.ok ? "msg ok" : "msg";
-  $("logmsg").textContent = r.ok ? `機体のログ：${f[1]} 行、試験 ${f[2]}、形式 ${f[3]}、区間 ${f[4]}` : errText(r.text);
+  const bat = f.length >= 8 ? `、電池 始め ${(+f[5]).toFixed(2)} V・最低 ${(+f[6]).toFixed(2)} V・終わり ${(+f[7]).toFixed(2)} V` : "";
+  $("logmsg").textContent = r.ok ? `機体のログ：${f[1]} 行、試験 ${f[2]}、形式 ${f[3]}、区間 ${f[4]}${bat}` : errText(r.text);
   if (r.ok) S.logName = f[2];
 }
 
+// D 行・DEND は LOG DUMP と MAP DUMP で同じ形。いま出している要求（S.dump.kind）で振り分ける。同時には 1 つだけ
+function dumpBusy(msgId) {
+  if (!S.dump) return false;
+  $(msgId).className = "msg";
+  $(msgId).textContent = (S.dump.kind === "map" ? "地図" : "ログ") + "を受け取っている最中。終わってから";
+  return true;
+}
 async function logDump() {
-  if (!S.connected) return;
+  if (!S.connected || dumpBusy("logmsg")) return;
   $("logsave").disabled = true; $("ch-log").hidden = true;
-  S.dump = { chunks: new Map(), expect: 0, got: 0 };
+  S.dump = { kind: "log", bar: "dumpbar", text: "dumptext", chunks: new Map(), expect: 0, got: 0 };
   $("logmsg").className = "msg"; $("logmsg").textContent = "受け取っている…";
   const r = await request("LOG DUMP", 5000);
-  if (!r.ok) { $("logmsg").textContent = errText(r.text); S.dump = null; return; }
+  if (!r.ok) { $("logmsg").textContent = errText(r.text); if (S.dump && S.dump.kind === "log") S.dump = null; return; }
   // 記録が 0 行だと、返事と DEND が 1 つの塊で届き、ここより先に onDend が済んで S.dump が消えている（2026-12-13 に見つけた）
-  if (!S.dump) return;
+  if (!S.dump || S.dump.kind !== "log") return;
   const f = r.text.split(" ");   // OK <行数> <バイト数> <区間表>
   S.dump.segs = parseSegs(f[3]);
   S.dump.expect = +f[2];
@@ -274,7 +329,7 @@ async function logDump() {
   $("dumptext").textContent = "0 / " + f[2] + " バイト";
   // DEND が来ないまま止まったときのために見張る
   clearTimeout(S.dump.timer);
-  S.dump.timer = setTimeout(() => { if (S.dump) { $("logmsg").textContent = "途中で止まった（DEND が来ない）"; S.dump = null; } }, 15000 + S.dump.rows * 2);
+  S.dump.timer = setTimeout(() => { if (S.dump && S.dump.kind === "log") { $("logmsg").textContent = "途中で止まった（DEND が来ない）"; S.dump = null; } }, 15000 + S.dump.rows * 2);
 }
 function onD(text) {
   if (!S.dump) return;
@@ -283,8 +338,8 @@ function onD(text) {
   if (!S.dump.chunks.has(+seq)) { S.dump.chunks.set(+seq, b); S.dump.got += b.length; }
   if (S.dump.expect) {
     const pc = Math.min(100, 100 * S.dump.got / S.dump.expect);
-    $("dumpbar").style.width = pc + "%";
-    $("dumptext").textContent = S.dump.got + " / " + S.dump.expect + " バイト";
+    $(S.dump.bar).style.width = pc + "%";
+    $(S.dump.text).textContent = S.dump.got + " / " + S.dump.expect + " バイト";
   }
 }
 function onDend(text) {
@@ -292,7 +347,7 @@ function onDend(text) {
   if (!d) return;
   clearTimeout(d.timer);
   S.dump = null;
-  const [crcHex, nRows] = text.split(" ");
+  const [crcHex, nCount] = text.split(" ");   // LOG は行数、MAP はバイト数
   const keys = [...d.chunks.keys()].sort((a, b) => a - b);
   let missing = 0;
   keys.forEach((k, i) => { if (k !== i) missing++; });
@@ -301,7 +356,11 @@ function onDend(text) {
   let o = 0;
   for (const k of keys) { all.set(d.chunks.get(k), o); o += d.chunks.get(k).length; }
   const crc = crc32(all).toString(16).toUpperCase().padStart(8, "0");
-  const ok = crc === crcHex.toUpperCase() && !missing && total === 25 * +nRows;
+  // 返事と D 行が 1 つの塊で届くと、返事を読む前に D が済んで進みが出ないので、ここで出しなおす
+  $(d.bar).style.width = "100%";
+  $(d.text).textContent = total + " バイト（受け取り済み）";
+  if (d.kind === "map") return onMapDone(all, crc, crcHex, missing, total === +nCount);
+  const ok = crc === crcHex.toUpperCase() && !missing && total === 25 * +nCount;
   const msg = $("logmsg");
   msg.className = ok ? "msg ok" : "msg";
   if (!ok) {
@@ -309,9 +368,20 @@ function onDend(text) {
     $("logsave").disabled = true; return;
   }
   S.logRows = decodeLog(all, d.segs || parseSegs(""));
-  msg.textContent = `受け取った：${S.logRows.length} 行（${(S.logRows.length ? S.logRows[S.logRows.length - 1][0] / 1000 : 0).toFixed(1)} 秒）、CRC32 ${crc} が合った`;
+  msg.textContent = `受け取った：${S.logRows.length} 行（${(S.logRows.length ? S.logRows[S.logRows.length - 1][0] / 1000 : 0).toFixed(1)} 秒）、CRC32 ${crc} が合った`
+    + markSummary(S.logRows);
   $("logsave").disabled = S.logRows.length === 0;
   drawLogChart();
+}
+// 印の bit4〜6（core の状態）・bit7（デューティを切った）のまとめ。どれも 0（シミュレータ・古いファーム）なら何も出さない
+function markSummary(rows) {
+  const ci = LOG_COLS.findIndex(c => c[0] === "run_state");
+  const cnt = new Array(8).fill(0);
+  let clip = 0;
+  for (const r of rows) { cnt[r[ci]]++; clip += r[ci + 1]; }
+  if (!clip && cnt[0] === rows.length) return "";
+  const st = cnt.map((n, i) => n ? `${RUN_STATE_JA[i]} ${n}` : "").filter(Boolean).join("・");
+  return `。core の状態：${st} 行。デューティを切った行：${clip}（${(100 * clip / rows.length).toFixed(1)} %）`;
 }
 function drawLogChart() {
   const cv = $("ch-log"), rows = S.logRows;
@@ -335,6 +405,37 @@ function saveCsv() {
   a.download = `${S.logName}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ---- 地図（MAP DUMP、protocol.md 6 節の M7）----
+async function mapDump() {
+  if (!S.connected || dumpBusy("mapmsg")) return;
+  S.dump = { kind: "map", bar: "mapbar", text: "maptext", chunks: new Map(), expect: 0, got: 0 };
+  $("mapbar").style.width = "0"; $("maptext").textContent = "-";
+  $("mapmsg").className = "msg"; $("mapmsg").textContent = "受け取っている…";
+  const r = await request("MAP DUMP", 5000);
+  if (!r.ok) { $("mapmsg").textContent = errText(r.text); if (S.dump && S.dump.kind === "map") S.dump = null; return; }
+  if (!S.dump || S.dump.kind !== "map") return;   // DEND まで先に済んだ
+  const f = r.text.split(" ");   // OK <バイト数> M7
+  S.dump.expect = +f[1];
+  if (f[2] !== "M7") $("mapmsg").textContent = `地図の形が ${f[2]}（画面が読めるのは M7）。受け取りは続ける`;
+  clearTimeout(S.dump.timer);
+  // 8516 バイトは D 行 171 本・約 13 KB。BLE の見積もり（約 10 KB/s、要確認）の 1/4 でも 6 秒で着くので、15 秒で見切る
+  S.dump.timer = setTimeout(() => { if (S.dump && S.dump.kind === "map") { $("mapmsg").textContent = "途中で止まった（DEND が来ない）"; S.dump = null; } }, 15000);
+}
+function onMapDone(all, crc, crcHex, missing, sizeOk) {
+  const msg = $("mapmsg");
+  if (crc !== crcHex.toUpperCase() || missing || !sizeOk) {
+    msg.className = "msg";
+    msg.textContent = `CRC が合わない（機体 ${crcHex}、受け取り ${crc}、行の抜け ${missing}）。もう一度受け取る`;
+    return;
+  }
+  const m = decodeMap(all);
+  if (!m) { msg.className = "msg"; msg.textContent = "地図の印が RTM7 でない・大きさが違う（形が変わった？ protocol.md 6 節）"; return; }
+  course.setMap(m);
+  msg.className = "msg ok";
+  msg.textContent = `地図：区間 ${m.nseg}、長さ ${m.length.toFixed(2)} m（点 ${m.n}、${(m.ds * 1000).toFixed(0)} mm おき）、`
+    + `終わりの向き ${(m.endTheta * 180 / Math.PI).toFixed(0)}°、経路 ${m.hasPath ? "あり（段 " + m.stage + "／" + m.stageMax + "）" : "なし"}、CRC32 ${crc} が合った`;
 }
 
 // ---- パラメータ ----
@@ -366,6 +467,8 @@ document.querySelectorAll("button[data-test]").forEach(b => b.onclick = () => st
 $("loginfo").onclick = logInfo;
 $("logdump").onclick = logDump;
 $("logsave").onclick = saveCsv;
+$("mapdump").onclick = mapDump;
+$("trailclear").onclick = () => { course.clearTrail(); lastP = null; };
 $("plist").onclick = async () => {
   const r = await pcmd("PARAM LIST");
   if (r && r.ok) { const names = r.text.split(" ")[1].split(","); $("pname").value = names.find(n => n.startsWith("spin")) || names[0]; }
@@ -379,6 +482,7 @@ window.addEventListener("keydown", e => { if (e.key === "Escape") stopNow(); });
 
 (function loop() {
   for (const c of Object.values(charts)) c.draw();
+  course.draw();
   requestAnimationFrame(loop);
 })();
 
