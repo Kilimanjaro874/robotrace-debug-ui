@@ -1,5 +1,5 @@
 "use strict";
-// 画面の本体。指令の決まりは ../protocol.md（版 0、仮）。
+// 画面の本体。指令の決まりは ../protocol.md（版 1、仮。版 0 の D 行［検査の数なし］も読む）。
 // 流れ：つなぐ → HELLO → HB を 0.2 秒ごと → T（ようす）を受けて表示 → 試験・ログ・パラメータは request() で 1 往復
 
 const $ = id => document.getElementById(id);
@@ -86,6 +86,7 @@ async function connect() {
   }
   const f = r.text.split(" ");   // OK <名前> <版> <モード> <許可>
   S.name = f[1]; S.simName = (f[1] || "").startsWith("SIM");
+  S.proto = +f[2] || 0;   // 指令の版。1 以上なら D 行は検査の数つき（4 欄）だけを受ける
   $("v-name").textContent = f[1];
   $("v-mode").textContent = f[3] + "（指令の版 " + f[2] + "）";
   setArm(f[4] === "1");
@@ -138,7 +139,10 @@ function onT(f) {
   const st = f[5];
   // 実機でボタンから始めた走行（試験でない）は「RUN RUN 0」（protocol.md 3 節の「実機での違い」）。進みは無い
   const btnRun = st === "RUN" && f[6] === "RUN";
-  $("v-state").textContent = btnRun ? "走行中（ボタンで始めた）" : ({ IDLE: "待機", ARMED: "許可済み", RUN: "試験中", FAULT: "異常" }[st] || st);
+  // FAULT の後ろは止まった理由（実機の第 6 段から。SLIP・NOSTART・LOST・ABORT、無ければ -）
+  $("v-state").textContent = btnRun ? "走行中（ボタンで始めた）"
+    : st === "FAULT" && FAULT_JA[f[6]] ? "異常（" + FAULT_JA[f[6]] + "）"
+    : ({ IDLE: "待機", ARMED: "許可済み", RUN: "試験中", FAULT: "異常" }[st] || st);
   setArm(st === "ARMED");
   S.running = st === "RUN";
   if (!S.racing) setChip(btnRun ? "走行中" : S.running ? "試験中" : "つながっている", S.running ? "run" : "on");
@@ -160,8 +164,11 @@ function onEvent(text) {
     $("testmsg").className = good ? "msg ok" : "msg";
   }
   if (f[0] === "HBLOST") $("testmsg").textContent = "機体が HB の切れを見つけて止まった";
+  if (f[0] === "FAULT") { $("testmsg").textContent = "機体が安全の止めで止まった（" + (FAULT_JA[f[1]] || f[1]) + "）"; $("testmsg").className = "msg"; }
   if (f[0] === "MODE" && f[1] === "RACE") onRace();
 }
+// 止まった理由（T 行の FAULT の後ろ・! FAULT の出来事。protocol.md 2・4 節、第 6 段）
+const FAULT_JA = { SLIP: "滑り：エンコーダーとジャイロが合わない", NOSTART: "スタートマーカーを読めないまま進みすぎた", LOST: "ラインを見失った", ABORT: "非常停止" };
 function endReason(r) {
   return { DONE: "最後まで走った", STOP: "止めた", HBLOST: "HB が切れた", LIMIT: "上限で止まった", FAULT: "異常" }[r] || r;
 }
@@ -265,37 +272,43 @@ function crc32(bytes) {
 }
 function b64bytes(s) { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
 
-// 1 行 25 バイト、リトルエンディアン（protocol.md の「ログの形」）。LSB は倍率
+// 1 行 25 バイト（L0）・27 バイト（L1＝L0 ＋ 電池の電圧、第 6 段）・31 バイト（L2＝L1 ＋ ω の指令・曲率の見積もり、第 7 段）、リトルエンディアン（protocol.md の「ログの形」）。LSB は倍率
 const LOG_COLS = [
   ["t_ms", 1], ["enc_l_cnt_per_ms", 1], ["enc_r_cnt_per_ms", 1], ["gyro_z_rad_s", 1e-3], ["acc_x_m_s2", 1e-2], ["acc_y_m_s2", 1e-2],
   ["duty_l_pct", 0.1], ["duty_r_pct", 0.1], ["v_cmd_m_s", 1e-3], ["line_pos_mm", 1e-2], ["marks", null],
   ["s_m", 2e-3], ["ey_mm", 1e-2], ["epsi_rad", 1e-4],
   // 印（marks）から取り出した列。marks はそのまま残す。bit4〜6 は core の状態、bit7 はデューティを切った（実機のみ、シミュレータは 0）
   ["run_state", null], ["duty_clip", null],
+  // L1 から：行ごとの電池の電圧（L0 のログは空欄）
+  ["vbat_v", 1e-2],
+  // L2 から：ω の指令（ARC は目標の角速度）・core の曲率の見積もり（L0・L1 のログは空欄）
+  ["w_cmd_rad_s", 1e-3], ["kappa_1_m", 1e-3],
 ];
-const RUN_STATE_JA = ["待機", "構え", "近づき", "走行", "減速", "走り終え", "異常", "?"];
+const RUN_STATE_JA = ["待機", "構え", "近づき", "走行", "減速", "走り終え", "異常", "安全の止め"];
 // 区間の表 "0:50,500:1000,…"（何行目から何 Hz か）→ [[行, Hz], …]
 function parseSegs(text) {
   return (text || "0:1000").split(",").map(x => x.split(":").map(Number));
 }
 // 1 行目の時刻は 0。行ごとに 1000/Hz ms ずつ進める（区間の表で Hz が変わる）
-function decodeLog(bytes, segs) {
-  const n = Math.floor(bytes.length / 25), dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), rows = [];
+function decodeLog(bytes, segs, rowLen = 25) {
+  const n = Math.floor(bytes.length / rowLen), dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), rows = [];
   let si = 0, t = 0;
   for (let i = 0; i < n; i++) {
     while (si + 1 < segs.length && segs[si + 1][0] <= i) si++;
-    const o = i * 25, r = [t];
+    const o = i * rowLen, r = [t];
     t += 1000 / segs[si][1];
     for (let k = 0; k < 9; k++) r.push(dv.getInt16(o + 2 * k, true));
     r.push(dv.getUint8(o + 18));
     for (let k = 0; k < 3; k++) r.push(dv.getInt16(o + 19 + 2 * k, true));
     const mk = dv.getUint8(o + 18);
     r.push((mk >> 4) & 7, (mk >> 7) & 1);
+    r.push(rowLen >= 27 ? dv.getInt16(o + 25, true) : null);
+    r.push(rowLen >= 31 ? dv.getInt16(o + 27, true) : null, rowLen >= 31 ? dv.getInt16(o + 29, true) : null);
     rows.push(r);
   }
   return rows;
 }
-function scaled(v, c) { const s = LOG_COLS[c][1]; return s == null ? v : +(v * s).toFixed(5); }
+function scaled(v, c) { if (v == null) return ""; const s = LOG_COLS[c][1]; return s == null ? v : +(v * s).toFixed(5); }
 
 async function logInfo() {
   const r = await request("LOG INFO");
@@ -326,15 +339,47 @@ async function logDump() {
   S.dump.segs = parseSegs(f[3]);
   S.dump.expect = +f[2];
   S.dump.rows = +f[1];
+  S.dump.rowLen = +f[1] > 0 ? Math.round(+f[2] / +f[1]) : 25;   // L0 は 25、L1 は 27、L2 は 31（バイト数 ÷ 行数）
   $("dumptext").textContent = "0 / " + f[2] + " バイト";
-  // DEND が来ないまま止まったときのために見張る
-  clearTimeout(S.dump.timer);
-  S.dump.timer = setTimeout(() => { if (S.dump && S.dump.kind === "log") { $("logmsg").textContent = "途中で止まった（DEND が来ない）"; S.dump = null; } }, 15000 + S.dump.rows * 2);
+  // DEND が来ないまま止まったときのために見張る。D 行が届くたびに延ばす（3600 行の L2 は約 21 秒かかり、固定の時間では先に切れた）
+  dumpWatch(15000);
+}
+// 受け取りの見張り：ms のあいだ D 行も DEND も来なければ、止まったとみなす
+function dumpWatch(ms) {
+  const d = S.dump;
+  if (!d) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => {
+    if (S.dump !== d) return;
+    $(d.kind === "map" ? "mapmsg" : "logmsg").textContent = "途中で止まった（DEND が来ない）";
+    S.dump = null;
+  }, ms);
+}
+// 版 1（2026-12-15）：D 行の終わりの検査の数。「D <番号> <base64>」の文字の CRC-16/CCITT-FALSE（0x1021・初め 0xFFFF）
+function crc16(str) {
+  let c = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    c ^= (str.charCodeAt(i) & 0xFF) << 8;
+    for (let k = 0; k < 8; k++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF;
+  }
+  return c;
 }
 function onD(text) {
   if (!S.dump) return;
-  const [seq, b64] = text.split(" ");
-  const b = b64bytes(b64);
+  dumpWatch(5000);   // D 行が届くたびに見張りを延ばす（壊れた行でも、流れが続いている印）
+  const f = text.split(" ");
+  const [seq, b64] = f;
+  if (!/^\d+$/.test(seq || "") || !b64) return;   // 壊れた行は捨てる（欠けとして DEND の検査で分かる）
+  if (f.length > 3) return;
+  if (f.length === 3) {
+    // 版 1 の検査の数：16 進 4 桁（大文字）で、合わなければ捨てる
+    if (!/^[0-9A-F]{4}$/.test(f[2]) || crc16("D " + seq + " " + b64) !== parseInt(f[2], 16)) return;
+    S.dump.v1 = true;
+  } else if (S.proto >= 1 || S.dump.v1) {
+    return;   // 版 1 の機体、またはこの DUMP で 4 欄の行を見たあと：検査の数の欠けた行は、壊れた行として捨てる
+  }
+  let b;
+  try { b = b64bytes(b64); } catch (e) { return; }
   if (!S.dump.chunks.has(+seq)) { S.dump.chunks.set(+seq, b); S.dump.got += b.length; }
   if (S.dump.expect) {
     const pc = Math.min(100, 100 * S.dump.got / S.dump.expect);
@@ -360,14 +405,14 @@ function onDend(text) {
   $(d.bar).style.width = "100%";
   $(d.text).textContent = total + " バイト（受け取り済み）";
   if (d.kind === "map") return onMapDone(all, crc, crcHex, missing, total === +nCount);
-  const ok = crc === crcHex.toUpperCase() && !missing && total === 25 * +nCount;
+  const ok = crc === crcHex.toUpperCase() && !missing && total === (d.rowLen || 25) * +nCount;
   const msg = $("logmsg");
   msg.className = ok ? "msg ok" : "msg";
   if (!ok) {
     msg.textContent = `CRC が合わない（機体 ${crcHex}、受け取り ${crc}、行の抜け ${missing}）。保存しない。もう一度受け取る`;
     $("logsave").disabled = true; return;
   }
-  S.logRows = decodeLog(all, d.segs || parseSegs(""));
+  S.logRows = decodeLog(all, d.segs || parseSegs(""), d.rowLen || 25);
   msg.textContent = `受け取った：${S.logRows.length} 行（${(S.logRows.length ? S.logRows[S.logRows.length - 1][0] / 1000 : 0).toFixed(1)} 秒）、CRC32 ${crc} が合った`
     + markSummary(S.logRows);
   $("logsave").disabled = S.logRows.length === 0;
@@ -419,9 +464,8 @@ async function mapDump() {
   const f = r.text.split(" ");   // OK <バイト数> M7
   S.dump.expect = +f[1];
   if (f[2] !== "M7") $("mapmsg").textContent = `地図の形が ${f[2]}（画面が読めるのは M7）。受け取りは続ける`;
-  clearTimeout(S.dump.timer);
-  // 8516 バイトは D 行 171 本・約 13 KB。BLE の見積もり（約 10 KB/s、要確認）の 1/4 でも 6 秒で着くので、15 秒で見切る
-  S.dump.timer = setTimeout(() => { if (S.dump && S.dump.kind === "map") { $("mapmsg").textContent = "途中で止まった（DEND が来ない）"; S.dump = null; } }, 15000);
+  // 最初の D 行まで 15 秒、あとは D 行が届くたびに 5 秒延ばす（ログと同じ見張り）
+  dumpWatch(15000);
 }
 function onMapDone(all, crc, crcHex, missing, sizeOk) {
   const msg = $("mapmsg");
