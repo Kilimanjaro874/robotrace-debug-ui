@@ -98,8 +98,8 @@ async function connect() {
   $("t-spin").hidden = $("t-accel").hidden = !S.simName;
   $("realhint").hidden = S.simName;
   $("laphint").textContent = S.simName
-    ? "シミュレータは test3 を DLL の既定の速さ（1.0 m/s）で 1 周する（指令の速さは範囲の検査だけ）。走ると「走行（位置と地図）」に位置が出る。"
-    : "実機は機体の走行モードが探索のときだけ（SW2 で合わせる。違うと断られる）。速さは 0.2〜2.0 m/s。走ると「走行（位置と地図）」に位置が出る。";
+    ? "シミュレータは test3 を DLL の既定の速さ（1.0 m/s）で 1 周する（指令の速さは範囲の検査だけ）。走ると「走行」タブの「走行（位置と地図）」に位置が出る。"
+    : "実機は機体の走行モードが探索のときだけ（SW2 で合わせる。違うと断られる）。速さは 0.2〜2.0 m/s。走ると「走行」タブの「走行（位置と地図）」に位置が出る。";
   $("connmsg").textContent = "つながった"; $("connmsg").className = "msg ok";
   clearInterval(S.hbTimer);
   S.hbTimer = setInterval(() => sendRaw(nextSeq() + " HB"), HB_MS);   // 0.5 秒届かないと機体はモーターを止める
@@ -523,6 +523,18 @@ $("pget").onclick = async () => {
 };
 $("pset").onclick = () => pcmd(`PARAM SET ${$("pname").value.trim()} ${$("pval").value.trim()}`);
 window.addEventListener("keydown", e => { if (e.key === "Escape") stopNow(); });
+
+// ---- タブ（走行／試験）----
+// 隠れたタブの canvas は幅が 0 になる。流れるグラフ・地図は毎フレーム描くので、見えれば大きさを取り直す。
+// 1 回だけ描くもの（センサーの棒・ログのグラフ）は、ここで最後の値から描き直す。試験・受け取りの動きはタブと関係なく続く
+function showTab(id) {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === id)));
+  document.querySelectorAll("[role=tabpanel]").forEach(p => { p.hidden = p.id !== id; });
+  window.scrollTo(0, 0);
+  if (id === "tab-test" && S.senseLast) drawBars($("sensebars"), S.senseLast);
+  if (id === "tab-run") { course.dirty = true; if (S.logRows && !$("ch-log").hidden) drawLogChart(); }
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 (function loop() {
   for (const c of Object.values(charts)) c.draw();

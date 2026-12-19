@@ -11,14 +11,22 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="top">
 <header>
   <h1>ロボトレース デバッグ</h1>
   <span id="chip" class="chip off">未接続</span>
 </header>
+<!-- タブ：会場で使う「走行」と、試験の「試験」に分ける（2026-12-19 ユーザー）。開いたら必ず「走行」 -->
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="tab-run" aria-selected="true">走行</button>
+  <button role="tab" data-tab="tab-test" aria-selected="false">試験</button>
+</nav>
+</div>
 
 <div id="lost" class="lost" hidden>つながりが切れた<small>機体は 0.5 秒でモーターを止める</small></div>
 
 <main>
+<div id="tab-run" role="tabpanel">
   <section>
     <h2>つなぐ</h2>
     <div class="row kinds">
@@ -36,14 +44,12 @@
       <tr><th>モード・版</th><td id="v-mode">-</td></tr>
       <tr><th>電池</th><td id="v-bat">-</td></tr>
       <tr><th>状態</th><td id="v-state">-</td></tr>
-      <tr><th>許可</th><td><span id="v-arm">なし</span> <button id="simarm" hidden>仮のボタン（許可）</button></td></tr>
     </table>
-    <p class="hint" id="armhint">動く試験は、機体のボタンで許可したときだけ始められる（実機は SW2 と SW3 を同時に短く押して離す。仮）。許可は 1 回の試験で切れる。</p>
     <div class="race">
       <button id="race" disabled>本番走行モードへ</button>
       <div id="racemsg" class="msg"></div>
       <p class="hint">BLE の電源が切れて、この画面からは戻せない。電源を切っても本番走行モードのまま。
-        戻すには <strong>SW2（左）を押したまま電源を入れる</strong>。</p>
+        戻すには <strong>SW2（左）を 3 秒押して、短い音が鳴ったら離す</strong>。</p>
     </div>
   </section>
 
@@ -78,7 +84,98 @@
   </section>
 
   <section>
+    <h2>ログ</h2>
+    <div class="row">
+      <button id="loginfo">件数を見る</button>
+      <button id="logdump" class="primary">受け取る（LOG DUMP）</button>
+    </div>
+    <div class="progress"><div id="dumpbar"></div><span id="dumptext">-</span></div>
+    <div id="logmsg" class="msg"></div>
+    <canvas id="ch-log" class="chart" hidden></canvas>
+    <div class="row"><button id="logsave" disabled>CSV で保存</button></div>
+    <div class="hint">1 行（25〜31 バイト。ファームの段で違う）を読み解いて CSV にする。CRC32 が合わなければ保存しない。</div>
+  </section>
+
+  <section>
+    <h2>パラメータ</h2>
+    <div class="row">
+      <button id="plist">一覧</button>
+      <input id="pname" type="text" placeholder="名前" spellcheck="false" autocapitalize="off">
+      <input id="pval" type="text" placeholder="値" inputmode="decimal">
+    </div>
+    <div class="row"><button id="pget">GET</button><button id="pset">SET</button></div>
+    <div id="pmsg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>出来事</h2>
+    <pre id="events" class="events"></pre>
+  </section>
+  <section>
+    <details id="guide">
+      <summary><h2>機体のボタンの使いかた <span id="guidestate" class="tag"></span></h2></summary>
+<!-- BUTTON_GUIDE_BEGIN：ここから下は tools/sync_button_guide.py が Firmware/docs/ButtonGuide.md から写す。手で直さない -->
+<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-15 16da2e2）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
+<p><strong>状態：決定</strong>。走行用のファーム（<code>mainboard-run</code>、2026-12-13 第 2 段）に入れた。本番走行モード（FRAM の印・BLE を切る・SW2 を押したまま電源を入れて戻す）は第 3 段（同日）で入れた（実機ではまだ確かめていない）。「試験の許可」の行は第 3 段で足した<strong>仮</strong>（ユーザーの確認待ち）。2026-12-13 にユーザーが OK（本番走行モードの戻しかたは案 A）。表の「（未定）」の行だけ未決。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
+<h3>ボタン</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>ボタン</th><th>場所</th><th>役目</th></tr>
+<tr><td>SW2</td><td>左</td><td>モード</td></tr>
+<tr><td>SW3</td><td>右</td><td>スタート</td></tr>
+</table></div>
+<h3>走行モードでの使いかた</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>操作</th><th>いつ</th><th>何が起きるか</th><th>音（<code>core/include/rt/sound.hpp</code>）</th></tr>
+<tr><td>電源を入れる</td><td>―</td><td>待機。前回のモード（デバッグ／本番走行）で始まる。LED で今の走行モードを示す</td><td>起動</td></tr>
+<tr><td>SW2 を押したまま電源を入れる</td><td>―</td><td>本番走行モードを解いて、デバッグモード（BLE が入る）に戻る</td><td>決定</td></tr>
+<tr><td>SW2 を短く押す</td><td>待機中</td><td>走行モードを切り替える：<strong>探索（LED1）→ 高速 1（LED2）→ 高速 2（LED2・3）→ 高速 3（LED2・3・4）→ 経路 1（LED1・3）→ 経路 2（LED1・4）→ 経路 3（LED1・3・4）→ 探索…</strong>（2026-12-19 ユーザー：高速・経路の 1・2・3 を手で選べるように）。経路ゆっくりは LED が探索と同じなので飛ばす。シミュレータ（全日本 5 コース × 種 3、左右の差の上限なし）では経路 1・2 は高速 3 より遅い。経路 3 は賭け（全日本 2017 のシミュレータでは完走 0/9）。実機は未検証</td><td>送り</td></tr>
+<tr><td>SW2 を 1〜3 秒押して離す</td><td>待機中</td><td>経路計画の段を 1 つ下げる（攻めすぎたとき。<code>RunController::lower_path_stage</code>）。走行モード（経路 1〜3）は変えない</td><td>取り消し</td></tr>
+<tr><td><strong>SW2 を 3 秒押して離す</strong></td><td>待機中</td><td><strong>本番走行モード ⇔ デバッグモード</strong>を切り替える（機体が再起動する）。3 秒で短い音が鳴ったら離す</td><td>本番なら上がる 3 音、デバッグなら上がる 2 音。切り替えられなければ異常</td></tr>
+<tr><td>SW3 を押して離す</td><td>待機中</td><td>1 秒後にスタート（手を離す時間）</td><td>スタート</td></tr>
+<tr><td>SW3 を 1 秒押す</td><td>待機中</td><td><strong>キャリブレーション</strong>を始める。機体をラインの上で左右に数回すべらせ、コーナーのセンサーもマーカーの上を通して、全センサー（ライン 16・コーナー 2）の黒と白（最小・最大）を取る。もう一度 SW3 を押すと終わり、FRAM に保存（2026-12-13 ユーザー）。<strong>左右のコーナーのセンサーは、マーカー（白）の上を必ず通す</strong>：白 − 黒 が合格の幅に足りないセンサーがあると保存せず、前の値のまま（誤りの音）。どれが足りなかったかは BLE で <code>PARAM GET cal_bad</code>（2026-12-14、第 6 段）。合格の幅は決まった数でなく、<strong>同じキャリブレーションのラインセンサー 16 本の 白 − 黒 の中央値（基準、<code>cal_ref</code>）との比</strong>：ラインは基準の 0.25、コーナーは 0.3（どちらも仮。2026-12-15 第 7 段のユーザーの決め「その場のキャリブレーションの値を真とする」。会場の照明と床で差の大きさが変わるため）。さらに、ラインセンサーの白の中央値が黒の中央値の 2 倍（仮）に届かなければ誤り（機体を動かさずに 2 回押したとき。<code>cal_bad</code> の bit18）</td><td>始め：送り、保存：<strong>合格</strong>（足りないとき：異常）</td></tr>
+<tr><td>どちらかを押す</td><td>走行中</td><td>すぐ止まる（非常停止）</td><td>注意</td></tr>
+<tr><td>SW2 と SW3 を同時に 3 秒押す</td><td>待機中</td><td>地図を消す（新しいコース用）</td><td>異常</td></tr>
+<tr><td>SW2 と SW3 を同時に短く（1 秒未満）押して離す</td><td>待機中・BLE が起きているとき</td><td><strong>仮（第 3 段、ユーザーの確認待ち）</strong>：デバッグ用の画面の試験（TEST STEP・LAP）を許可する（<code>DebugUI/protocol.md</code> 5 節。30 秒・1 回の試験で切れる）。前は何も起きない操作だった</td><td>送り</td></tr>
+<tr><td>どちらかを押す</td><td>試験中（画面の TEST）</td><td>試験を止める（<code>! TEST END … STOP</code>）</td><td>注意</td></tr>
+</table></div>
+<h3>走っている間の合図（2026-12-15 ユーザー）</h3>
+<p>ボタンで始めた走り・画面の TEST LAP の間、マーカーセンサーがマーカーを読んだら知らせる（受け付けの条件［直進・走行中など］で捨てる前の読み。センサーが見たかを確かめるため）。本番走行モードでも鳴る。</p>
+<div class="tablewrap"><table class="guide">
+<tr><th>読んだもの</th><th>音（<code>core/include/rt/sound.hpp</code>）</th><th>LED</th></tr>
+<tr><td>コーナーマーカー（左）</td><td>マーカー（コーナー）：高めを短く 1 回</td><td>LED4（緑）を 1 回点滅</td></tr>
+<tr><td>スタート・ゴールマーカー（右）</td><td>マーカー（スタート・ゴール）：低めを短く 2 回</td><td>LED4（緑）を 2 回点滅</td></tr>
+</table></div>
+<ul>
+<li>ゴールを受け付けたときは、そのあと完走の音が上書きする（受け付けたかは完走の音で分かる）。非常停止などの音も後から鳴れば上書きする</li>
+<li>LED4 は走行モードの表示（高速 3・経路 2・経路 3）にも使う。点滅の間（最長 約 0.2 秒）だけ上書きし、終われば元の表示に戻る</li>
+</ul>
+<h3>本番走行モード（決定：案 A、2026-12-13 ユーザー）</h3>
+<ul>
+<li>入りかた：デバッグ用の画面の「本番走行モードへ」（指令 <code>MODE RACE</code>、<code>DebugUI/protocol.md</code>）。機体は返事をして 2 秒後に BLE を切る（基板に BLE の電源スイッチは無い［2026-11-14 に Q3 を外した］ので、RN4871 をリセットに押さえたままにする。リセット中は電波を出さない）</li>
+<li><strong>電源を切っても本番走行モードのまま</strong>（FRAM に覚える）。会場で電源を入れ直しても BLE は入らない</li>
+<li><strong>ふだんの操作：待機中に SW2 を 3 秒押し、短い音が鳴ったら離す。入るのも戻るのも同じ</strong></li>
+<li>予備の戻しかた：SW2 を押したまま電源を入れる（デバッグモードに戻る）</li>
+<li>本番走行モードでも、ボタンの使いかたは同じ</li>
+</ul>
+<h3>いまの自己診断のファーム（<code>app/mainboard_g431/app_main.cpp</code>、2026-12-13）</h3>
+<div class="tablewrap"><table class="guide">
+<tr><th>操作</th><th>何が起きるか</th></tr>
+<tr><td>SW2（左）を押す</td><td>決定の音のあと、左のモーターを 30 % で正転 3 秒 → 逆転 3 秒（車輪を浮かせて）</td></tr>
+<tr><td>SW3（右）を押す</td><td>送りの音のあと、右のモーターを同じように</td></tr>
+<tr><td>同時に押す</td><td>スタートの音のあと、左右同時に 10・15・20・30・40 % で 2 秒ずつ</td></tr>
+</table></div>
+<!-- BUTTON_GUIDE_END -->
+    </details>
+  </section>
+</div>
+
+<div id="tab-test" role="tabpanel" hidden>
+  <section>
     <h2>試験</h2>
+    <table class="kv">
+      <tr><th>許可</th><td><span id="v-arm">なし</span> <button id="simarm" hidden>仮のボタン（許可）</button></td></tr>
+    </table>
+    <p class="hint" id="armhint">動く試験は、機体のボタンで許可したときだけ始められる（実機は SW2 と SW3 を同時に短く押して離す。仮）。許可は 1 回の試験で切れる。</p>
     <div class="progress"><div id="bar"></div><span id="bartext">待機</span></div>
     <div id="testmsg" class="msg"></div>
 
@@ -116,7 +213,7 @@
     <div class="test">
       <h3>LAP：決まった速さでライン追従 1 周</h3>
       <div class="row"><input id="lap-v" type="number" value="1.0" min="0.1" step="0.1"> m/s</div>
-      <p class="hint" id="laphint">実機は機体の走行モードが探索のときだけ（SW2 で合わせる）。走ると「走行（位置と地図）」に位置が出る。</p>
+      <p class="hint" id="laphint">実機は機体の走行モードが探索のときだけ（SW2 で合わせる）。走ると「走行」タブの「走行（位置と地図）」に位置が出る。</p>
       <button data-test="lap">開始</button>
     </div>
     <p class="hint" id="realhint" hidden>実機の第 3 段のファームには SPIN・ACCEL がまだ無いので出していない。</p>
@@ -133,89 +230,7 @@
     <canvas id="ch-b" class="chart"></canvas>
   </section>
 
-  <section>
-    <h2>ログ</h2>
-    <div class="row">
-      <button id="loginfo">件数を見る</button>
-      <button id="logdump" class="primary">受け取る（LOG DUMP）</button>
-    </div>
-    <div class="progress"><div id="dumpbar"></div><span id="dumptext">-</span></div>
-    <div id="logmsg" class="msg"></div>
-    <canvas id="ch-log" class="chart" hidden></canvas>
-    <div class="row"><button id="logsave" disabled>CSV で保存</button></div>
-    <div class="hint">1 回 25 バイトを読み解いて CSV にする。CRC32 が合わなければ保存しない。</div>
-  </section>
-
-  <section>
-    <h2>パラメータ</h2>
-    <div class="row">
-      <button id="plist">一覧</button>
-      <input id="pname" type="text" placeholder="名前" spellcheck="false" autocapitalize="off">
-      <input id="pval" type="text" placeholder="値" inputmode="decimal">
-    </div>
-    <div class="row"><button id="pget">GET</button><button id="pset">SET</button></div>
-    <div id="pmsg" class="msg"></div>
-  </section>
-
-  <section>
-    <h2>出来事</h2>
-    <pre id="events" class="events"></pre>
-  </section>
-  <section>
-    <details id="guide">
-      <summary><h2>機体のボタンの使いかた <span id="guidestate" class="tag"></span></h2></summary>
-<!-- BUTTON_GUIDE_BEGIN：ここから下は tools/sync_button_guide.py が Firmware/docs/ButtonGuide.md から写す。手で直さない -->
-<p class="hint guide-src">正本 <code>Firmware/docs/ButtonGuide.md</code> の写し（正本の最終更新 2026-12-15 16da2e2）。ファームの動きが変わったら正本が先に直り、ここはあとからそろえる。</p>
-<p><strong>状態：決定</strong>。走行用のファーム（<code>mainboard-run</code>、2026-12-13 第 2 段）に入れた。本番走行モード（FRAM の印・BLE を切る・SW2 を押したまま電源を入れて戻す）は第 3 段（同日）で入れた（実機ではまだ確かめていない）。「試験の許可」の行は第 3 段で足した<strong>仮</strong>（ユーザーの確認待ち）。2026-12-13 にユーザーが OK（本番走行モードの戻しかたは案 A）。表の「（未定）」の行だけ未決。いまのファームは自己診断用で、ボタンの意味がちがう（下の「いまの自己診断のファーム」）。</p>
-<h3>ボタン</h3>
-<div class="tablewrap"><table class="guide">
-<tr><th>ボタン</th><th>場所</th><th>役目</th></tr>
-<tr><td>SW2</td><td>左</td><td>モード</td></tr>
-<tr><td>SW3</td><td>右</td><td>スタート</td></tr>
-</table></div>
-<h3>走行モードでの使いかた</h3>
-<div class="tablewrap"><table class="guide">
-<tr><th>操作</th><th>いつ</th><th>何が起きるか</th><th>音（<code>core/include/rt/sound.hpp</code>）</th></tr>
-<tr><td>電源を入れる</td><td>―</td><td>待機。前回のモード（デバッグ／本番走行）で始まる。LED で今の走行モードを示す</td><td>起動</td></tr>
-<tr><td>SW2 を押したまま電源を入れる</td><td>―</td><td>本番走行モードを解いて、デバッグモード（BLE が入る）に戻る</td><td>決定</td></tr>
-<tr><td>SW2 を短く押す</td><td>待機中</td><td>走行モードを切り替える：<strong>探索（LED1）→ 高速 1（LED2）→ 高速 2（LED2・3）→ 高速 3（LED2・3・4）→ 経路 1（LED1・3）→ 経路 2（LED1・4）→ 経路 3（LED1・3・4）→ 探索…</strong>（2026-12-19 ユーザー：高速・経路の 1・2・3 を手で選べるように）。経路ゆっくりは LED が探索と同じなので飛ばす。シミュレータ（全日本 5 コース × 種 3、左右の差の上限なし）では経路 1・2 は高速 3 より遅い。経路 3 は賭け（全日本 2017 のシミュレータでは完走 0/9）。実機は未検証</td><td>送り</td></tr>
-<tr><td>SW2 を 1〜3 秒押して離す</td><td>待機中</td><td>経路計画の段を 1 つ下げる（攻めすぎたとき。<code>RunController::lower_path_stage</code>）。走行モード（経路 1〜3）は変えない</td><td>取り消し</td></tr>
-<tr><td>SW3 を押して離す</td><td>待機中</td><td>1 秒後にスタート（手を離す時間）</td><td>スタート</td></tr>
-<tr><td>SW3 を 1 秒押す</td><td>待機中</td><td><strong>キャリブレーション</strong>を始める。機体をラインの上で左右に数回すべらせ、コーナーのセンサーもマーカーの上を通して、全センサー（ライン 16・コーナー 2）の黒と白（最小・最大）を取る。もう一度 SW3 を押すと終わり、FRAM に保存（2026-12-13 ユーザー）。<strong>左右のコーナーのセンサーは、マーカー（白）の上を必ず通す</strong>：白 − 黒 が合格の幅に足りないセンサーがあると保存せず、前の値のまま（誤りの音）。どれが足りなかったかは BLE で <code>PARAM GET cal_bad</code>（2026-12-14、第 6 段）。合格の幅は決まった数でなく、<strong>同じキャリブレーションのラインセンサー 16 本の 白 − 黒 の中央値（基準、<code>cal_ref</code>）との比</strong>：ラインは基準の 0.25、コーナーは 0.3（どちらも仮。2026-12-15 第 7 段のユーザーの決め「その場のキャリブレーションの値を真とする」。会場の照明と床で差の大きさが変わるため）。さらに、ラインセンサーの白の中央値が黒の中央値の 2 倍（仮）に届かなければ誤り（機体を動かさずに 2 回押したとき。<code>cal_bad</code> の bit18）</td><td>始め：送り、保存：<strong>合格</strong>（足りないとき：異常）</td></tr>
-<tr><td>どちらかを押す</td><td>走行中</td><td>すぐ止まる（非常停止）</td><td>注意</td></tr>
-<tr><td>SW2 と SW3 を同時に 3 秒押す</td><td>待機中</td><td>地図を消す（新しいコース用）</td><td>異常</td></tr>
-<tr><td>SW2 と SW3 を同時に短く（1 秒未満）押して離す</td><td>待機中・BLE が起きているとき</td><td><strong>仮（第 3 段、ユーザーの確認待ち）</strong>：デバッグ用の画面の試験（TEST STEP・LAP）を許可する（<code>DebugUI/protocol.md</code> 5 節。30 秒・1 回の試験で切れる）。前は何も起きない操作だった</td><td>送り</td></tr>
-<tr><td>どちらかを押す</td><td>試験中（画面の TEST）</td><td>試験を止める（<code>! TEST END … STOP</code>）</td><td>注意</td></tr>
-<tr><td>（未定）</td><td>待機中</td><td>本番走行モードに入る（BLE の電源を切る）。スマホが使えないときの予備</td><td>決定</td></tr>
-</table></div>
-<h3>走っている間の合図（2026-12-15 ユーザー）</h3>
-<p>ボタンで始めた走り・画面の TEST LAP の間、マーカーセンサーがマーカーを読んだら知らせる（受け付けの条件［直進・走行中など］で捨てる前の読み。センサーが見たかを確かめるため）。本番走行モードでも鳴る。</p>
-<div class="tablewrap"><table class="guide">
-<tr><th>読んだもの</th><th>音（<code>core/include/rt/sound.hpp</code>）</th><th>LED</th></tr>
-<tr><td>コーナーマーカー（左）</td><td>マーカー（コーナー）：高めを短く 1 回</td><td>LED4（緑）を 1 回点滅</td></tr>
-<tr><td>スタート・ゴールマーカー（右）</td><td>マーカー（スタート・ゴール）：低めを短く 2 回</td><td>LED4（緑）を 2 回点滅</td></tr>
-</table></div>
-<ul>
-<li>ゴールを受け付けたときは、そのあと完走の音が上書きする（受け付けたかは完走の音で分かる）。非常停止などの音も後から鳴れば上書きする</li>
-<li>LED4 は走行モードの表示（高速 3・経路 2・経路 3）にも使う。点滅の間（最長 約 0.2 秒）だけ上書きし、終われば元の表示に戻る</li>
-</ul>
-<h3>本番走行モード（決定：案 A、2026-12-13 ユーザー）</h3>
-<ul>
-<li>入りかた：デバッグ用の画面の「本番走行モードへ」（指令 <code>MODE RACE</code>、<code>DebugUI/protocol.md</code>）。機体は返事をして 2 秒後に BLE を切る（基板に BLE の電源スイッチは無い［2026-11-14 に Q3 を外した］ので、RN4871 をリセットに押さえたままにする。リセット中は電波を出さない）</li>
-<li><strong>電源を切っても本番走行モードのまま</strong>（FRAM に覚える）。会場で電源を入れ直しても BLE は入らない</li>
-<li>デバッグモードに戻すのは、<strong>SW2 を押したまま電源を入れる</strong></li>
-<li>本番走行モードでも、ボタンの使いかたは同じ</li>
-</ul>
-<h3>いまの自己診断のファーム（<code>app/mainboard_g431/app_main.cpp</code>、2026-12-13）</h3>
-<div class="tablewrap"><table class="guide">
-<tr><th>操作</th><th>何が起きるか</th></tr>
-<tr><td>SW2（左）を押す</td><td>決定の音のあと、左のモーターを 30 % で正転 3 秒 → 逆転 3 秒（車輪を浮かせて）</td></tr>
-<tr><td>SW3（右）を押す</td><td>送りの音のあと、右のモーターを同じように</td></tr>
-<tr><td>同時に押す</td><td>スタートの音のあと、左右同時に 10・15・20・30・40 % で 2 秒ずつ</td></tr>
-</table></div>
-<!-- BUTTON_GUIDE_END -->
-    </details>
-  </section>
+</div>
   <p class="hint" id="appver"></p>
 </main>
 

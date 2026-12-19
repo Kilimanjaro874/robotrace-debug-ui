@@ -20,6 +20,7 @@ class Chart {
   draw() {
     const c = this.c, dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth, h = c.clientHeight;
+    if (!w) return;   // 隠れたタブの中（幅 0）。値は data にたまっていて、見えたときに描く
     if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     const g = c.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -65,6 +66,7 @@ function fmtTick(v, step) { return step >= 1 ? v.toFixed(0) : v.toFixed(Math.min
 // 16 個のセンサーの値（12 bit）の棒グラフ
 function drawBars(canvas, values) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w) return;   // 隠れたタブの中。app.js がタブを替えたときに最後の値で描き直す
   if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const g = canvas.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -2,7 +2,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; background: var(--bg); color: #1b2430;
        padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
-header { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+/* 頭の帯とタブは一緒に上に貼りつける（どちらのタブでも、どこまで下げても、つながりの印とタブが見える） */
+.top { position: sticky; top: 0; z-index: 5; }
+header { display: flex; justify-content: space-between; align-items: center;
          background: var(--blue); color: #fff; padding: 8px 12px; }
 h1 { font-size: 16px; margin: 0; }
 h2 { font-size: 15px; margin: 0 0 8px; border-left: 4px solid var(--blue); padding-left: 8px; }
@@ -86,3 +88,10 @@ canvas.course { width: 100%; height: 240px; background: #fcfdfe; border: 1px sol
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   #stop { height: 48px; font-size: 22px; }
 }
+/* タブ（走行／試験）。指で押せる高さ 44 px 以上。選んでいるほうは白地に紺の字で、下の欄とつながって見える */
+.tabs { display: flex; gap: 4px; background: var(--blue); padding: 0 8px; }
+.tabs button { flex: 1 1 0; max-width: 240px; min-height: 44px; border: 0; border-radius: 8px 8px 0 0; background: #35557f; color: #dbe4f0;
+               font-weight: bold; }
+.tabs button[aria-selected=true] { background: var(--bg); color: var(--blue); }
+@media (min-width: 736px) { .tabs { justify-content: center; } }   /* PC：main（720 px）の幅の中に寄せる */
+#armhint { margin-bottom: 8px; }   /* 試験タブ：許可の説明と、すぐ下の進みの棒がくっつかないように */
